@@ -9,10 +9,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main
-          fetch-depth: 0
+      - name: Checkout (SHA-256 repository)
+        run: |
+          git config --global extensions.objectFormat sha256
+          git clone --depth 1 "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" .
 
       - uses: actions/setup-java@v4
         with:
