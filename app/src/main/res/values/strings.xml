@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Voice Journal</string>
+    <string name="mic_description">Start or stop recording</string>
+    <string name="copy_description">Copy to clipboard</string>
+    <string name="delete_description">Delete entry</string>
+    <string name="share_title">Share text</string>
+    <string name="export_title">Export journal</string>
+    <string name="status_loading">Loading speech model…</string>
+    <string name="status_ready">Ready — tap the mic and speak, tap again to finish</string>
+    <string name="status_permission">Microphone permission is needed to record</string>
+    <string name="status_listening">Listening… tap the mic to finish</string>
+    <string name="status_transcribing">Transcribing…</string>
+    <string name="status_saved">Saved and copied to clipboard</string>
+    <string name="status_no_speech">No speech detected — nothing saved</string>
+    <string name="status_too_short">Recording too short</string>
+    <string name="status_mic_error">Could not open the microphone</string>
+    <string name="status_engine_error">Speech engine error: %1$s</string>
+    <string name="toast_copied">Copied to clipboard</string>
+    <string name="toast_not_ready">The speech model is still loading</string>
+    <string name="toast_empty_journal">The journal is empty</string>
+</resources>
