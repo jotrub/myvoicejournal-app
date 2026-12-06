@@ -13,7 +13,8 @@ share, delete, or export as a text file.
 
 ## Install
 
-1. Download `voice-journal-v1.0.apk` from the latest release (or from the repo).
+1. Download [`releases/voice-journal-v1.0.apk`](releases/voice-journal-v1.0.apk) (raw link:
+   https://github.com/jotrub/myvoicejournal-app/raw/main/releases/voice-journal-v1.0.apk).
 2. Open it on your phone and allow "install from unknown sources" when asked.
 3. Grant the microphone permission on first use.
 
