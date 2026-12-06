@@ -9,12 +9,14 @@ share, delete, or export as a text file.
 * No network permission: audio and text never leave the device.
 * Language auto-detection (Whistle supports English, German, French, Spanish, Italian,
   Dutch and Polish).
+* Live audio-level waveform while recording.
+* Settings (gear icon): turn automatic clipboard copy and journal saving on/off.
+* Home-screen widget: tap to start a recording.
 * arm64-v8a devices, Android 8.0+.
 
 ## Install
 
-1. Download [`releases/voice-journal-v1.0.apk`](releases/voice-journal-v1.0.apk) (raw link:
-   https://github.com/jotrub/myvoicejournal-app/raw/main/releases/voice-journal-v1.0.apk).
+1. Download `voice-journal-v1.0.apk` from the latest release (or from the repo).
 2. Open it on your phone and allow "install from unknown sources" when asked.
 3. Grant the microphone permission on first use.
 

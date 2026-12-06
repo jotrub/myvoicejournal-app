@@ -12,8 +12,9 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Bundle
-import android.widget.ImageButton
+import android.os.SystemClock
 import android.view.View
+import android.widget.ImageButton
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,6 +33,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.sqrt
 
 class MainActivity : AppCompatActivity() {
 
@@ -40,13 +43,16 @@ class MainActivity : AppCompatActivity() {
         private const val MAX_RECORD_SECONDS = 600
         private const val PREFS = "settings"
         private const val KEY_MODEL_READY = "model_ready"
+        private const val READ_CHUNK = SAMPLE_RATE / 10
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val stopRequested = AtomicBoolean(false)
 
     private lateinit var statusText: TextView
     private lateinit var lastResultCard: View
     private lateinit var lastResultText: TextView
+    private lateinit var waveform: WaveformView
     private lateinit var micButton: FloatingActionButton
     private lateinit var exportButton: ImageButton
     private lateinit var list: RecyclerView
@@ -55,6 +61,8 @@ class MainActivity : AppCompatActivity() {
 
     private var recordingJob: Job? = null
     private var engineReady = false
+    private var recordingStartMs = 0L
+    private var pendingStart = false
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -74,6 +82,7 @@ class MainActivity : AppCompatActivity() {
         statusText = findViewById(R.id.statusText)
         lastResultCard = findViewById(R.id.lastResultCard)
         lastResultText = findViewById(R.id.lastResultText)
+        waveform = findViewById(R.id.waveformView)
         micButton = findViewById(R.id.micButton)
         exportButton = findViewById(R.id.exportButton)
         list = findViewById(R.id.entryList)
@@ -96,10 +105,25 @@ class MainActivity : AppCompatActivity() {
 
         micButton.setOnClickListener { toggleRecording() }
         exportButton.setOnClickListener { exportJournal() }
+        findViewById<ImageButton>(R.id.settingsButton).setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
 
         statusText.setText(R.string.status_loading)
         micButton.isEnabled = false
+        pendingStart = intent?.action == VoiceRecorderWidgetProvider.ACTION_START_RECORDING
         scope.launch { prepareEngine() }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == VoiceRecorderWidgetProvider.ACTION_START_RECORDING) {
+            pendingStart = true
+            if (engineReady) {
+                if (micPermission) startRecording()
+                else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
     }
 
     private suspend fun prepareEngine() {
@@ -113,6 +137,11 @@ class MainActivity : AppCompatActivity() {
         micButton.isEnabled = true
         if (ok) {
             statusText.setText(if (micPermission) R.string.status_ready else R.string.status_permission)
+            if (pendingStart) {
+                pendingStart = false
+                if (micPermission) startRecording()
+                else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
         } else {
             statusText.text = getString(R.string.status_engine_error, CactusEngine.nativeLastError())
         }
@@ -132,7 +161,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun toggleRecording() {
         if (recordingJob?.isActive == true) {
-            recordingJob?.cancel()
+            stopRequested.set(true)
+            return
+        }
+        if (!engineReady) {
+            Toast.makeText(this, R.string.toast_not_ready, Toast.LENGTH_SHORT).show()
             return
         }
         if (!micPermission) {
@@ -147,29 +180,34 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, R.string.toast_not_ready, Toast.LENGTH_SHORT).show()
             return
         }
+        stopRequested.set(false)
+        waveform.reset()
+        waveform.visibility = View.VISIBLE
+        recordingStartMs = SystemClock.elapsedRealtime()
         statusText.setText(R.string.status_listening)
         micButton.setImageResource(R.drawable.ic_stop)
+        VoiceRecorderWidgetProvider.updateRecording(this, true)
         recordingJob = scope.launch {
-            val samples = recordSamples { recordingJob?.isActive != true }
-            if (samples == null) {
-                statusText.setText(R.string.status_mic_error)
-            } else if (samples.isEmpty()) {
-                statusText.setText(R.string.status_too_short)
-            } else {
-                transcribe(samples)
-            }
+            val samples = recordSamples { stopRequested.get() }
+            waveform.visibility = View.GONE
             micButton.setImageResource(R.drawable.ic_mic)
+            VoiceRecorderWidgetProvider.updateRecording(this@MainActivity, false)
+            when {
+                samples == null -> statusText.setText(R.string.status_mic_error)
+                samples.isEmpty() -> statusText.setText(R.string.status_too_short)
+                else -> transcribe(samples)
+            }
         }
     }
 
-    /** Reads 16 kHz mono PCM until the button is pressed again or the limit is reached. */
+    /** Reads 16 kHz mono PCM until stop is requested or the limit is reached, feeding the level meter. */
     private suspend fun recordSamples(shouldStop: () -> Boolean): FloatArray? =
         withContext(Dispatchers.IO) {
             val minBuffer = AudioRecord.getMinBufferSize(
                 SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
             )
             if (minBuffer <= 0) return@withContext null
-            val buffer = ShortArray(minBuffer.coerceAtLeast(SAMPLE_RATE / 10))
+            val buffer = ShortArray(minBuffer.coerceAtLeast(READ_CHUNK))
             val record = try {
                 AudioRecord(
                     MediaRecorder.AudioSource.VOICE_RECOGNITION,
@@ -192,7 +230,14 @@ class MainActivity : AppCompatActivity() {
                     if (shouldStop()) break
                     val read = record.read(buffer, 0, buffer.size)
                     if (read <= 0) continue
-                    for (i in 0 until read) collected.add(buffer[i] / 32768.0f)
+                    var sum = 0.0
+                    for (i in 0 until read) {
+                        val v = buffer[i] / 32768.0f
+                        collected.add(v)
+                        sum += v.toDouble() * v
+                    }
+                    val rms = sqrt(sum / read).toFloat()
+                    postLevel(rms)
                 }
             } finally {
                 try {
@@ -203,6 +248,16 @@ class MainActivity : AppCompatActivity() {
             }
             if (collected.size < SAMPLE_RATE / 2) FloatArray(0) else collected.toFloatArray()
         }
+
+    private fun postLevel(rms: Float) {
+        scope.launch(Dispatchers.Main) {
+            if (isDestroyed || isFinishing) return@launch
+            val level = (rms * 6f).coerceIn(0f, 1f)
+            waveform.addLevel(level)
+            val seconds = (SystemClock.elapsedRealtime() - recordingStartMs) / 1000
+            statusText.text = getString(R.string.status_recording, seconds)
+        }
+    }
 
     private suspend fun transcribe(samples: FloatArray) {
         statusText.setText(R.string.status_transcribing)
@@ -224,14 +279,31 @@ class MainActivity : AppCompatActivity() {
             statusText.setText(R.string.status_no_speech)
             return
         }
-        store.add(text, language)
-        adapter.submitList(store.all())
-        list.scrollToPosition(0)
+        val copyOn = Prefs.copyEnabled(this)
+        val journalOn = Prefs.journalEnabled(this)
+        var copied = false
+        var saved = false
+        if (copyOn) {
+            copyToClipboard(text)
+            copied = true
+        }
+        if (journalOn) {
+            store.add(text, language)
+            adapter.submitList(store.all())
+            list.scrollToPosition(0)
+            saved = true
+        }
         lastResultText.text = text
         lastResultCard.visibility = View.VISIBLE
-        copyToClipboard(text)
-        statusText.setText(R.string.status_saved)
-        Toast.makeText(this, R.string.toast_copied, Toast.LENGTH_SHORT).show()
+        statusText.setText(
+            when {
+                copied && saved -> R.string.status_saved
+                copied -> R.string.status_copied_only
+                saved -> R.string.status_saved_only
+                else -> R.string.status_transcribed
+            }
+        )
+        if (copied) Toast.makeText(this, R.string.toast_copied, Toast.LENGTH_SHORT).show()
     }
 
     private fun copyToClipboard(text: String) {
@@ -264,7 +336,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        recordingJob?.cancel()
+        stopRequested.set(true)
         scope.cancel()
         super.onDestroy()
     }

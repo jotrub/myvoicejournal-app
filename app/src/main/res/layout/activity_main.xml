@@ -29,6 +29,14 @@
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/export_title"
             android:src="@drawable/ic_export" />
+
+        <ImageButton
+            android:id="@+id/settingsButton"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/settings_title"
+            android:src="@drawable/ic_settings" />
     </LinearLayout>
 
     <TextView
@@ -67,6 +75,14 @@
         android:layout_weight="1"
         android:clipToPadding="false"
         android:paddingBottom="96dp" />
+
+    <com.myvoicejournal.app.WaveformView
+        android:id="@+id/waveformView"
+        android:layout_width="match_parent"
+        android:layout_height="64dp"
+        android:layout_marginStart="24dp"
+        android:layout_marginEnd="24dp"
+        android:visibility="gone" />
 
     <com.google.android.material.floatingactionbutton.FloatingActionButton
         android:id="@+id/micButton"
